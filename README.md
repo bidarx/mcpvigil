@@ -10,6 +10,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Dependencies: None](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
+<p align="center">
+  <img src="assets/demo.gif" alt="mcpvigil terminal demo" width="760">
+</p>
+
+**Product Site:** https://bidarx.github.io/mcpvigil/
+
 **mcpvigil** audits, discovers, diffs, backs up, and safely fixes Model Context Protocol (MCP) configurations across **OpenAI Codex CLI, Google Antigravity, Claude Desktop, Cursor, VS Code, Windsurf, Claude Code, and Zed**—100% locally with **zero external runtime dependencies**.
 
 > **Safety First:** `mcpvigil` never executes your MCP servers and never modifies any configuration file unless you explicitly pass `mcpvigil fix --apply` (which always creates a timestamped backup first).

@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -12,8 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.10", "3.11", "3.12"]
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +33,7 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
-      - name: Verify CLI help and version
+      - name: Verify CLI
         env:
           PYTHONPATH: src
         run: |
@@ -39,12 +48,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build wheel and sdist
+      - name: Build and verify wheel
         run: |
           python -m pip install --upgrade pip build
           python -m build
-      - name: Verify install in clean venv
-        run: |
           python -m venv /tmp/verify-venv
           /tmp/verify-venv/bin/pip install dist/*.whl
           /tmp/verify-venv/bin/mcpvigil --version

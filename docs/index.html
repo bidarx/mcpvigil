@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mcpvigil — Zero-Dependency MCP Config Auditor (JSON & Codex TOML)</title>
+<meta name="description" content="Audit, discover, diff, back up, and safely fix MCP configuration files across OpenAI Codex CLI, Antigravity, Claude Desktop, Cursor, VS Code, Windsurf, and Zed.">
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --green: #3fb950; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 20px 64px; }
+  .hero { text-align: center; padding: 24px 0 36px; }
+  .hero h1 { font-size: 2.4rem; margin: 12px 0 8px; }
+  .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 24px; font-size: 1.05rem; }
+  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--border); color: var(--text); background: var(--card); }
+  .btn.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+  .demo { margin: 28px 0; text-align: center; }
+  .demo img { max-width: 100%; border-radius: 10px; border: 1px solid var(--border); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 28px 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  .card h3 { margin: 0 0 8px; font-size: 1.05rem; color: var(--accent); }
+  pre { background: #090d12; border: 1px solid var(--border); border-radius: 8px; padding: 14px; overflow-x: auto; font-size: 0.9rem; }
+  footer { margin-top: 48px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>mcpvigil</h1>
+    <p>Zero-dependency MCP configuration auditor (JSON &amp; Codex TOML), secret scanner, safe dry-run fixer with backup, and cross-client diff CLI.</p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/bidarx/mcpvigil">View on GitHub</a>
+      <a class="btn" href="https://github.com/bidarx/mcpvigil/releases/latest">Download v0.2.0</a>
+    </div>
+  </div>
+  <div class="demo"><img src="demo.gif" alt="mcpvigil terminal demo"></div>
+  <div class="grid">
+    <div class="card"><h3>8+ Official AI Clients</h3><p>Auto-discovers OpenAI Codex CLI (TOML), Google Antigravity, Claude Desktop, Cursor, VS Code, Windsurf, Claude Code, and Zed.</p></div>
+    <div class="card"><h3>Safe by Design</h3><p>Never runs MCP servers. <code>mcpvigil fix</code> runs in dry-run mode with masked diffs and creates timestamped backups before <code>--apply</code>.</p></div>
+    <div class="card"><h3>CI &amp; HTML Reports</h3><p>Exports text, JSON, Markdown, dark-mode HTML, and SARIF 2.1.0 for GitHub Code Scanning with zero external dependencies.</p></div>
+  </div>
+  <h2>Quick Start</h2>
+  <pre><code>pip install mcpvigil-0.2.0-py3-none-any.whl
+mcpvigil discover
+mcpvigil check --discover --format html -o mcp-report.html
+mcpvigil fix ./mcp.json          # dry-run preview
+mcpvigil diff ~/.codex/config.toml ~/.cursor/mcp.json</code></pre>
+  <footer>MIT Licensed &middot; Built by <a style="color:var(--accent)" href="https://github.com/bidarx">bidarx</a></footer>
+</div>
+</body>
+</html>
