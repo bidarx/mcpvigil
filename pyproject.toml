@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcpvigil"
+version = "0.1.0"
+description = "Zero-dependency MCP configuration auditor, secret scanner, and cross-client diff CLI."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+    {name = "Bidar", email = "bidarx@users.noreply.github.com"}
+]
+keywords = ["mcp", "model-context-protocol", "linter", "security", "cli", "ai-tools"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.scripts]
+mcpvigil = "mcpvigil.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/bidarx/mcpvigil"
+Repository = "https://github.com/bidarx/mcpvigil"
+Issues = "https://github.com/bidarx/mcpvigil/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
