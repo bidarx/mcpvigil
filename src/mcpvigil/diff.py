@@ -1,13 +1,12 @@
-"""Cross-client MCP configuration diffing without leaking secret values."""
+"""Cross-client MCP configuration diffing (JSON & TOML) without leaking secret values."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from mcpvigil.auditor import extract_servers
+from mcpvigil.auditor import extract_servers, load_config_document
 
 
 @dataclass
@@ -42,7 +41,6 @@ class DiffReport:
 
 
 def _normalize_server(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Extract comparable non-secret structural fields of an MCP server entry."""
     raw_cmd = cfg.get("command")
     if isinstance(raw_cmd, dict):
         command = raw_cmd.get("path")
@@ -55,7 +53,8 @@ def _normalize_server(cfg: dict[str, Any]) -> dict[str, Any]:
 
     url = cfg.get("url") or cfg.get("serverUrl")
     env_keys = sorted(env.keys()) if isinstance(env, dict) else []
-    header_keys = sorted(cfg["headers"].keys()) if isinstance(cfg.get("headers"), dict) else []
+    raw_headers = cfg.get("headers") if isinstance(cfg.get("headers"), dict) else cfg.get("http_headers")
+    header_keys = sorted(raw_headers.keys()) if isinstance(raw_headers, dict) else []
 
     return {
         "command": command,
@@ -67,9 +66,9 @@ def _normalize_server(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _load_servers(path: Path) -> dict[str, dict[str, Any]]:
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    data, _ = load_config_document(path)
     if not isinstance(data, dict):
-        raise ValueError(f"Root JSON in {path} must be an object.")
+        raise ValueError(f"Root document in {path} must be an object/table.")
     _, servers = extract_servers(data)
     if servers is None:
         raise ValueError(f"No recognized MCP server container found in {path}.")
@@ -77,7 +76,7 @@ def _load_servers(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def diff_configs(file_a: str | Path, file_b: str | Path) -> DiffReport:
-    """Compare two MCP configuration files and report structural drift."""
+    """Compare two MCP configuration files (JSON or TOML) and report structural drift."""
     path_a = Path(file_a)
     path_b = Path(file_b)
     servers_a = _load_servers(path_a)

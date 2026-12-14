@@ -1,4 +1,4 @@
-"""Core auditing logic for MCP configuration files."""
+"""Core auditing logic for JSON and TOML MCP configuration files."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ from urllib.parse import urlparse
 
 from mcpvigil.models import AuditReport, Finding, Severity
 from mcpvigil.secrets import detect_secret, is_placeholder
+from mcpvigil.toml_compat import TomlParseError, loads_toml
 
-CONTAINER_KEYS = ("mcpServers", "servers", "context_servers")
+CONTAINER_KEYS = ("mcpServers", "mcp_servers", "servers", "context_servers")
 
 SCRIPT_EXTENSIONS = (
     ".py",
@@ -31,7 +32,7 @@ LOCALHOST_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
 def _parse_json_with_duplicates(raw: str) -> tuple[Any, list[tuple[str, str]]]:
-    """Parse JSON while detecting duplicate keys at any object level."""
+    """Parse JSON while detecting duplicate or case-colliding keys at any object level."""
     duplicates: list[tuple[str, str]] = []
 
     def hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -52,7 +53,6 @@ def _parse_json_with_duplicates(raw: str) -> tuple[Any, list[tuple[str, str]]]:
 
 
 def _looks_like_local_path(arg: str) -> bool:
-    """Return True if a CLI arg appears to reference a local file path."""
     if not arg or arg.startswith("-") or "://" in arg or arg.startswith("@"):
         return False
     if any(arg.lower().endswith(ext) for ext in SCRIPT_EXTENSIONS):
@@ -93,13 +93,22 @@ def extract_servers(data: dict[str, Any]) -> tuple[str | None, dict[str, Any] | 
     return None, None
 
 
+def load_config_document(path: Path) -> tuple[Any, list[tuple[str, str]]]:
+    """Load a JSON or TOML MCP configuration file."""
+    raw = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".toml":
+        data = loads_toml(raw)
+        return data, []
+    return _parse_json_with_duplicates(raw)
+
+
 def audit_file(
     file_path: str | Path,
     *,
     check_bins: bool = True,
     check_paths: bool = True,
 ) -> tuple[int, list[Finding]]:
-    """Audit a single MCP JSON configuration file and return (servers_checked, findings)."""
+    """Audit a single JSON or TOML MCP configuration file (read-only; never executes servers)."""
     path = Path(file_path)
     path_str = str(path)
     findings: list[Finding] = []
@@ -116,7 +125,7 @@ def audit_file(
         return 0, findings
 
     try:
-        raw = path.read_text(encoding="utf-8-sig")
+        data, duplicates = load_config_document(path)
     except OSError as exc:
         findings.append(
             Finding(
@@ -127,9 +136,6 @@ def audit_file(
             )
         )
         return 0, findings
-
-    try:
-        data, duplicates = _parse_json_with_duplicates(raw)
     except json.JSONDecodeError as exc:
         findings.append(
             Finding(
@@ -142,13 +148,24 @@ def audit_file(
             )
         )
         return 0, findings
+    except TomlParseError as exc:
+        findings.append(
+            Finding(
+                rule_id="MCP001",
+                severity=Severity.ERROR,
+                message=f"Invalid TOML syntax: {exc}",
+                file_path=path_str,
+                hint="Verify table headers [mcp_servers.<name>] and key = value syntax.",
+            )
+        )
+        return 0, findings
 
     if not isinstance(data, dict):
         findings.append(
             Finding(
                 rule_id="MCP001",
                 severity=Severity.ERROR,
-                message="Root JSON value must be an object.",
+                message="Root configuration value must be an object/table.",
                 file_path=path_str,
             )
         )
@@ -186,7 +203,7 @@ def audit_file(
             Finding(
                 rule_id="MCP002",
                 severity=Severity.ERROR,
-                message=f"'{container_key}' must be a JSON object mapping server names to configs.",
+                message=f"'{container_key}' must be an object/table mapping server names to configs.",
                 file_path=path_str,
                 location=container_key,
             )
@@ -205,13 +222,26 @@ def audit_file(
                 Finding(
                     rule_id="MCP004",
                     severity=Severity.ERROR,
-                    message=f"Server '{server_name}' configuration must be a JSON object.",
+                    message=f"Server '{server_name}' configuration must be an object/table.",
                     file_path=path_str,
                     server=server_name,
                     location=loc_prefix,
                 )
             )
             continue
+
+        is_disabled = config.get("enabled") is False or config.get("disabled") is True
+        if is_disabled:
+            findings.append(
+                Finding(
+                    rule_id="MCP012",
+                    severity=Severity.INFO,
+                    message=f"Server '{server_name}' is explicitly disabled.",
+                    file_path=path_str,
+                    server=server_name,
+                    location=loc_prefix,
+                )
+            )
 
         # Zed wraps command in {"command": {"path": "...", "args": [...], "env": {...}}}
         raw_command = config.get("command")
@@ -225,7 +255,8 @@ def audit_file(
             env = config.get("env")
 
         url = config.get("url") or config.get("serverUrl")
-        headers = config.get("headers")
+        headers = config.get("headers") if "headers" in config else config.get("http_headers")
+        headers_key = "http_headers" if ("http_headers" in config and "headers" not in config) else "headers"
 
         has_stdio = command is not None
         has_http = url is not None
@@ -265,7 +296,7 @@ def audit_file(
                         location=f"{loc_prefix}.command",
                     )
                 )
-            elif check_bins and not _command_exists(command, base_dir):
+            elif check_bins and not is_disabled and not _command_exists(command, base_dir):
                 findings.append(
                     Finding(
                         rule_id="MCP006",
@@ -308,7 +339,7 @@ def audit_file(
                                 hint="Move credentials into environment variables instead of CLI arguments.",
                             )
                         )
-                    elif check_paths and _looks_like_local_path(arg):
+                    elif check_paths and not is_disabled and _looks_like_local_path(arg):
                         resolved = _resolve_arg_path(arg, base_dir)
                         if not resolved.exists():
                             findings.append(
@@ -331,7 +362,7 @@ def audit_file(
                     Finding(
                         rule_id="MCP005",
                         severity=Severity.ERROR,
-                        message=f"Server '{server_name}' field 'env' must be a JSON object.",
+                        message=f"Server '{server_name}' field 'env' must be a table/object.",
                         file_path=path_str,
                         server=server_name,
                         location=f"{loc_prefix}.env",
@@ -385,10 +416,10 @@ def audit_file(
                     Finding(
                         rule_id="MCP005",
                         severity=Severity.ERROR,
-                        message=f"Server '{server_name}' field 'headers' must be a JSON object.",
+                        message=f"Server '{server_name}' field '{headers_key}' must be a table/object.",
                         file_path=path_str,
                         server=server_name,
-                        location=f"{loc_prefix}.headers",
+                        location=f"{loc_prefix}.{headers_key}",
                     )
                 )
             else:
@@ -406,7 +437,7 @@ def audit_file(
                                     ),
                                     file_path=path_str,
                                     server=server_name,
-                                    location=f"{loc_prefix}.headers.{h_key}",
+                                    location=f"{loc_prefix}.{headers_key}.{h_key}",
                                     hint="Avoid committing raw authorization tokens in shared MCP configs.",
                                 )
                             )

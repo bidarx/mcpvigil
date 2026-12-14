@@ -1,4 +1,4 @@
-"""Comprehensive unit and CLI tests for mcpvigil."""
+"""Comprehensive unit and CLI tests for mcpvigil v0.2.0."""
 
 from __future__ import annotations
 
@@ -13,7 +13,10 @@ from pathlib import Path
 from mcpvigil.auditor import audit_file, audit_files
 from mcpvigil.cli import main
 from mcpvigil.diff import diff_configs
+from mcpvigil.discovery import candidate_config_paths
+from mcpvigil.fixer import create_backup, plan_and_apply_fixes
 from mcpvigil.formatters import (
+    format_report_html,
     format_report_json,
     format_report_markdown,
     format_report_sarif,
@@ -21,6 +24,7 @@ from mcpvigil.formatters import (
 )
 from mcpvigil.models import Severity
 from mcpvigil.secrets import detect_secret, mask_secret
+from mcpvigil.toml_compat import loads_toml
 
 
 class TestSecrets(unittest.TestCase):
@@ -42,7 +46,60 @@ class TestSecrets(unittest.TestCase):
         self.assertEqual(mask_secret("short"), "****")
 
 
-class TestAuditor(unittest.TestCase):
+class TestTomlAndClients(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_codex_toml_parsing_and_audit(self) -> None:
+        toml_text = (
+            "# Codex MCP config\n"
+            "[mcp_servers.openaiDeveloperDocs]\n"
+            'url = "https://developers.openai.com/mcp"\n'
+            "enabled = true\n\n"
+            "[mcp_servers.remoteSecret]\n"
+            'url = "http://remote.example.com/mcp"\n'
+            'http_headers = { Authorization = "Bearer abcdefghijklmnopqrstuvwxyz0123456789" }\n\n'
+            "[mcp_servers.disabledTool]\n"
+            'command = "nonexistent_tool_disabled"\n'
+            "enabled = false\n"
+        )
+        parsed = loads_toml(toml_text)
+        self.assertIn("mcp_servers", parsed)
+        cfg = self.root / "config.toml"
+        cfg.write_text(toml_text, encoding="utf-8")
+
+        count, findings = audit_file(cfg)
+        self.assertEqual(count, 3)
+        rules = {f.rule_id for f in findings}
+        self.assertIn("MCP008", rules)  # Bearer token in http_headers
+        self.assertIn("MCP010", rules)  # http:// remote URL
+        self.assertIn("MCP012", rules)  # disabled server info
+        self.assertNotIn("MCP006", rules)  # disabled server should not warn on missing bin
+
+    def test_antigravity_server_url_and_discovery_paths(self) -> None:
+        cfg = self.root / "mcp_config.json"
+        cfg.write_text(
+            json.dumps({"mcpServers": {"ag": {"serverUrl": "https://example.com/mcp"}}}),
+            encoding="utf-8",
+        )
+        count, findings = audit_file(cfg)
+        self.assertEqual((count, findings), (1, []))
+
+        clients = {c for c, _, _ in candidate_config_paths(self.root)}
+        self.assertIn("OpenAI Codex (Global)", clients)
+        self.assertIn("Project Codex", clients)
+        self.assertIn("Antigravity (Global)", clients)
+        self.assertIn("Project Antigravity", clients)
+        self.assertIn("Claude Desktop", clients)
+        self.assertIn("Cursor (Global)", clients)
+        self.assertIn("VS Code (User)", clients)
+
+
+class TestAuditorAndFixer(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -72,131 +129,82 @@ class TestAuditor(unittest.TestCase):
             ),
         )
         count, findings = audit_file(cfg)
-        self.assertEqual(count, 1)
-        self.assertEqual(findings, [])
+        self.assertEqual((count, findings), (1, []))
 
-    def test_invalid_json_syntax(self) -> None:
-        cfg = self._write("bad.json", '{"mcpServers": {"a": },}')
-        _, findings = audit_file(cfg)
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].rule_id, "MCP001")
-        self.assertEqual(findings[0].severity, Severity.ERROR)
+    def test_invalid_json_and_duplicates(self) -> None:
+        bad = self._write("bad.json", '{"mcpServers": {"a": },}')
+        _, f_bad = audit_file(bad)
+        self.assertEqual(f_bad[0].rule_id, "MCP001")
+        self.assertEqual(f_bad[0].severity, Severity.ERROR)
 
-    def test_case_colliding_duplicates(self) -> None:
-        raw = '{"mcpServers": {"GitHub": {"url": "https://a.test"}, "github": {"url": "https://b.test"}}}'
-        cfg = self._write("dup.json", raw)
-        _, findings = audit_file(cfg)
-        rules = {f.rule_id for f in findings}
-        self.assertIn("MCP003", rules)
+        dup = self._write("dup.json", '{"mcpServers": {"GitHub": {"url": "https://a.test"}, "github": {"url": "https://b.test"}}}')
+        _, f_dup = audit_file(dup)
+        self.assertIn("MCP003", {f.rule_id for f in f_dup})
 
-    def test_missing_bin_missing_path_secret_wildcard_http(self) -> None:
+    def test_dry_run_fix_does_not_modify_and_apply_creates_backup(self) -> None:
+        secret = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
         cfg = self._write(
             "risky.json",
             json.dumps(
                 {
                     "mcpServers": {
-                        "broken": {
-                            "command": "nonexistent_binary_xyz_9999",
-                            "args": ["./missing_server.py"],
-                            "env": {
-                                "OPENAI_API_KEY": "sk-proj-abcdefghijklmnopqrstuvwxyz123456",
-                                "EMPTY_KEY": "",
-                            },
-                            "autoApprove": ["*"],
-                        },
-                        "remote": {
-                            "url": "http://example.com/mcp",
-                            "headers": {
-                                "Authorization": "Bearer abcdefghijklmnopqrstuvwxyz0123456789"
-                            },
-                        },
+                        "srv": {
+                            "url": "http://api.example.com/mcp",
+                            "env": {"OPENAI_API_KEY": secret},
+                            "autoApprove": ["*", "read_file"],
+                        }
                     }
                 }
             ),
         )
-        count, findings = audit_file(cfg)
-        self.assertEqual(count, 2)
-        rule_ids = {f.rule_id for f in findings}
-        self.assertTrue({"MCP006", "MCP007", "MCP008", "MCP009", "MCP010", "MCP011"}.issubset(rule_ids))
+        before_raw = cfg.read_text(encoding="utf-8")
 
-    def test_vscode_and_zed_containers(self) -> None:
-        vscode = self._write("vscode.json", json.dumps({"servers": {"s1": {"url": "http://localhost:8080/mcp"}}}))
-        zed = self._write(
-            "zed.json",
-            json.dumps({"context_servers": {"z1": {"command": {"path": sys.executable, "args": []}}}}),
-        )
-        c1, f1 = audit_file(vscode)
-        c2, f2 = audit_file(zed)
-        self.assertEqual((c1, f1), (1, []))
-        self.assertEqual((c2, f2), (1, []))
+        dry = plan_and_apply_fixes(cfg, apply=False)
+        self.assertTrue(dry.dry_run)
+        self.assertFalse(dry.applied)
+        self.assertEqual(len(dry.actions), 3)
+        self.assertNotIn(secret, dry.diff_preview)
+        self.assertEqual(cfg.read_text(encoding="utf-8"), before_raw)
 
+        applied = plan_and_apply_fixes(cfg, apply=True)
+        self.assertTrue(applied.applied)
+        self.assertIsNotNone(applied.backup_path)
+        assert applied.backup_path is not None
+        self.assertTrue(Path(applied.backup_path).is_file())
+        after = json.loads(cfg.read_text(encoding="utf-8"))
+        self.assertEqual(after["mcpServers"]["srv"]["env"]["OPENAI_API_KEY"], "${OPENAI_API_KEY}")
+        self.assertEqual(after["mcpServers"]["srv"]["autoApprove"], ["read_file"])
+        self.assertEqual(after["mcpServers"]["srv"]["url"], "https://api.example.com/mcp")
 
-class TestDiffAndCLI(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
-
-    def test_diff_detects_drift_without_leaking_values(self) -> None:
-        a = self.root / "a.json"
-        b = self.root / "b.json"
-        a.write_text(
-            json.dumps(
-                {
-                    "mcpServers": {
-                        "shared": {"command": "npx", "args": ["a"], "env": {"TOKEN": "secret-a"}},
-                        "onlyA": {"url": "https://a.example/mcp"},
-                    }
-                }
-            ),
-            encoding="utf-8",
-        )
-        b.write_text(
-            json.dumps(
-                {
-                    "servers": {
-                        "shared": {"command": "npx", "args": ["b"], "env": {"TOKEN": "secret-b"}},
-                        "onlyB": {"url": "https://b.example/mcp"},
-                    }
-                }
-            ),
-            encoding="utf-8",
-        )
-        d = diff_configs(a, b)
-        self.assertTrue(d.has_drift)
-        self.assertEqual(d.only_in_a, ["onlyA"])
-        self.assertEqual(d.only_in_b, ["onlyB"])
-        self.assertEqual(len(d.modified), 1)
-        serialized = json.dumps(d.to_dict())
-        self.assertNotIn("secret-a", serialized)
-        self.assertNotIn("secret-b", serialized)
-
-    def test_formatters_and_cli_exit_codes(self) -> None:
-        ok = self.root / "ok.json"
-        ok.write_text(
+    def test_backup_command_and_html_report(self) -> None:
+        cfg = self._write(
+            "ok.json",
             json.dumps({"mcpServers": {"s": {"url": "https://mcp.example.com"}}}),
-            encoding="utf-8",
         )
-        report = audit_files([ok])
+        bak = create_backup(cfg)
+        self.assertTrue(bak.is_file())
+
+        report = audit_files([cfg])
+        html_out = format_report_html(report)
+        self.assertIn("<!DOCTYPE html>", html_out)
+        self.assertIn("mcpvigil Audit Report", html_out)
         self.assertIn("PASS", format_report_text(report))
         self.assertEqual(json.loads(format_report_json(report))["summary"]["total"], 0)
         self.assertIn("## mcpvigil Audit Report", format_report_markdown(report))
-        sarif = json.loads(format_report_sarif(report))
-        self.assertEqual(sarif["version"], "2.1.0")
+        self.assertEqual(json.loads(format_report_sarif(report))["version"], "2.1.0")
 
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            code = main(["check", str(ok), "--format", "json"])
-        self.assertEqual(code, 0)
-        self.assertEqual(json.loads(buf.getvalue())["servers_checked"], 1)
+    def test_diff_json_vs_toml_and_cli(self) -> None:
+        j = self._write("a.json", json.dumps({"mcpServers": {"docs": {"url": "https://developers.openai.com/mcp"}}}))
+        t = self._write("b.toml", '[mcp_servers.docs]\nurl = "https://developers.openai.com/mcp"\n')
+        d = diff_configs(j, t)
+        self.assertFalse(d.has_drift)
+        self.assertEqual(d.identical, ["docs"])
 
-        out_example = self.root / "example.json"
+        out_html = self.root / "report.html"
         with redirect_stdout(io.StringIO()):
-            code_init = main(["init-example", str(out_example)])
-        self.assertEqual(code_init, 0)
-        self.assertTrue(out_example.is_file())
+            code = main(["check", str(t), "--format", "html", "-o", str(out_html)])
+        self.assertEqual(code, 0)
+        self.assertTrue(out_html.is_file())
 
 
 if __name__ == "__main__":

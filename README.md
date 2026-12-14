@@ -1,97 +1,116 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="mcpvigil logo" width="96" height="96">
+</p>
+
 # mcpvigil
 
-> Zero-dependency MCP configuration auditor, secret scanner, and cross-client diff CLI.
+> Zero-dependency MCP configuration auditor (JSON & TOML), secret scanner, safe fixer, and cross-client diff CLI.
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Dependencies: None](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
-Developers increasingly maintain separate Model Context Protocol (MCP) JSON configurations across **Claude Desktop, Cursor, Windsurf, VS Code, Claude Code, and Zed**. Silent JSON mistakes, missing executables on `PATH`, broken script paths, wildcard tool auto-approvals, and accidentally hardcoded API keys break workflows or leak credentials.
+**mcpvigil** audits, discovers, diffs, backs up, and safely fixes Model Context Protocol (MCP) configurations across **OpenAI Codex CLI, Google Antigravity, Claude Desktop, Cursor, VS Code, Windsurf, Claude Code, and Zed**—100% locally with **zero external runtime dependencies**.
 
-**mcpvigil** audits, discovers, and diffs MCP configurations completely locally with **zero external runtime dependencies**.
+> **Safety First:** `mcpvigil` never executes your MCP servers and never modifies any configuration file unless you explicitly pass `mcpvigil fix --apply` (which always creates a timestamped backup first).
 
-## Features
+---
 
-- **Multi-Client Support**: Understands `mcpServers` (Claude/Cursor/Windsurf/Cline), `servers` (VS Code), and `context_servers` (Zed).
-- **11 Actionable Audit Rules (`MCP001`–`MCP011`)**:
-  - JSON syntax & root object validation (`MCP001`)
-  - Recognized server container checks (`MCP002`)
-  - Exact and case-colliding duplicate key detection (`MCP003`)
-  - Transport validation (`command` vs `url`/`serverUrl`) (`MCP004`)
-  - `args`, `env`, and `headers` type checks (`MCP005`)
-  - Executable availability on `PATH` / disk (`MCP006`)
-  - Local script/file path verification in `args` (`MCP007`)
-  - Hardcoded secret & API key scanner with automatic masking (`MCP008`)
-  - Wildcard auto-approval warnings (`autoApprove: ["*"]`) (`MCP009`)
-  - Unencrypted remote `http://` / `ws://` endpoint warnings (`MCP010`)
-  - Empty or placeholder environment variable notices (`MCP011`)
-- **Cross-Client Diff (`mcpvigil diff`)**: Compare two client configs for structural drift without ever printing secret values.
-- **Auto-Discovery (`mcpvigil discover`)**: Locate local MCP config files across Windows, macOS, and Linux.
-- **CI-Ready Outputs**: Export as `text`, `json`, `markdown`, or `sarif` (SARIF 2.1.0 for GitHub Code Scanning).
+## Supported Clients & Formats
 
-## Installation
+| Client | Format | Global / User Path | Project Path |
+|---|---|---|---|
+| **OpenAI Codex CLI** | TOML (`[mcp_servers]`) | `~/.codex/config.toml` | `.codex/config.toml` |
+| **Google Antigravity** | JSON (`mcpServers`) | `~/.gemini/config/mcp_config.json` | `.agents/mcp_config.json` |
+| **Claude Desktop** | JSON (`mcpServers`) | OS AppData / Application Support / `~/.config/claude` | — |
+| **Cursor** | JSON (`mcpServers`) | `~/.cursor/mcp.json` | `.cursor/mcp.json` |
+| **VS Code** | JSON (`servers` / `mcpServers`) | OS User `mcp.json` | `.vscode/mcp.json` |
+| **Windsurf** | JSON (`mcpServers`) | `~/.codeium/windsurf/mcp_config.json` | — |
+| **Claude Code** | JSON (`mcpServers`) | `~/.claude.json` | `.mcp.json` |
+| **Zed** | JSON (`context_servers`) | OS Zed `settings.json` | — |
 
-Requires Python 3.10 or newer. No third-party packages required.
-
-```bash
-pip install .
-```
-
-Or run directly without installing:
-
-```bash
-PYTHONPATH=src python -m mcpvigil --help
-```
+---
 
 ## Quick Start
 
-### Audit specific MCP config files
+### Installation
 ```bash
-mcpvigil check ./mcp.json .vscode/mcp.json
+pip install .
+# or with pipx / uvx once published to PyPI:
+# pipx install mcpvigil
+# uvx mcpvigil check --discover
 ```
 
-### Auto-discover and audit all local client configs
+### Audit all local MCP configs (read-only)
 ```bash
 mcpvigil check --discover
 ```
 
-### Example Output
-```text
-mcpvigil v0.1.0 — scanned 1 file(s), 2 server(s)
---------------------------------------------------------------------
-WARNING MCP006  mcp.json [mcpServers.broken.command]
-        Executable 'nonexistent_binary' for server 'broken' was not found on PATH or disk.
-        Hint: Verify the executable is installed or provide an absolute path.
-ERROR   MCP008  mcp.json [mcpServers.broken.env.OPENAI_API_KEY]
-        Hardcoded OpenAI API Key (sk-p...3456) in env 'OPENAI_API_KEY' of server 'broken'.
-        Hint: Use an environment variable reference like ${OPENAI_API_KEY} instead of a literal secret.
-WARNING MCP009  mcp.json [mcpServers.broken.autoApprove]
-        Server 'broken' enables wildcard tool approval in 'autoApprove'.
-        Hint: Explicitly list only read-only or trusted tool names instead of '*'.
---------------------------------------------------------------------
-Summary: 1 error(s), 2 warning(s), 0 info
-```
-
-### Compare two client configs for drift
+### Generate a dark-mode HTML report or SARIF for GitHub Actions
 ```bash
-mcpvigil diff ~/.cursor/mcp.json .vscode/mcp.json
+mcpvigil check ~/.codex/config.toml .vscode/mcp.json --format html -o mcp-report.html
+mcpvigil check .mcp.json --format sarif --no-check-bins -o mcpvigil.sarif
 ```
 
-### Generate SARIF for GitHub Actions
+### Preview safe security fixes (dry-run by default) and apply with automatic backup
 ```bash
-mcpvigil check .mcp.json --format sarif --no-check-bins > mcpvigil.sarif
+mcpvigil fix ./mcp.json                  # dry-run + masked diff preview (no changes written)
+mcpvigil fix ./mcp.json --apply          # creates timestamped .bak then applies safe fixes
 ```
 
-### Create a secret-safe starter config
+### Compare two clients (even JSON vs TOML!) without exposing secrets
 ```bash
-mcpvigil init-example mcp.example.json
+mcpvigil diff ~/.codex/config.toml ~/.cursor/mcp.json
 ```
 
-## Development & Testing
+---
 
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-```
+## Audit Rules
+
+| Rule | Severity | Description |
+|---|---|---|
+| `MCP001` | ERROR | Missing file, unreadable file, or invalid JSON/TOML syntax |
+| `MCP002` | ERROR | Missing or invalid server container (`mcpServers`, `mcp_servers`, `servers`, `context_servers`) |
+| `MCP003` | ERROR | Exact or case-colliding duplicate keys in JSON |
+| `MCP004` | ERROR/WARN | Missing or conflicting transport (`command` vs `url`/`serverUrl`) |
+| `MCP005` | ERROR | Invalid `args`, `env`, or `headers`/`http_headers` types |
+| `MCP006` | WARNING | Command executable not found on `PATH` or disk (skipped for disabled servers) |
+| `MCP007` | WARNING | Referenced local script/file path in `args` does not exist |
+| `MCP008` | ERROR | Hardcoded secret/API key detected in `env`, `headers`, or `args` (masked in all output) |
+| `MCP009` | WARNING | Wildcard tool auto-approval (`autoApprove: ["*"]` / `alwaysAllow: ["*"]`) |
+| `MCP010` | WARNING | Unencrypted non-localhost `http://` or `ws://` remote endpoint |
+| `MCP011` | INFO | Empty or placeholder environment variable value |
+| `MCP012` | INFO | Server explicitly marked disabled (`enabled = false` / `disabled: true`) |
+
+---
+
+## Comparison With Related Tools
+
+| Capability | `mcpvigil` | Schema-only JSON linters | Live MCP CLI clients (`mcpc`, etc.) |
+|---|---|---|---|
+| Runtime dependencies | Zero (Python 3.10+ stdlib) | Usually Node.js or Python deps | Node.js / Go runtime |
+| JSON + Codex TOML support | Yes | JSON only | Varies |
+| Runs MCP servers during audit | No (static, safe by default) | No | Yes (live RPC testing) |
+| Secret-safe cross-client diff | Yes (JSON & TOML) | No | No |
+| Dry-run fix + automatic backup | Yes (JSON) | No | No |
+| HTML + SARIF 2.1.0 reports | Yes | Sometimes SARIF | No |
+
+---
+
+## FAQ & Troubleshooting
+
+- **Does `mcpvigil` start my MCP servers?** No. All checks are purely static and read-only.
+- **Will `mcpvigil fix` overwrite my config without backup?** No. `mcpvigil fix` runs in **dry-run mode by default** and only writes when `--apply` is explicitly provided, always creating a `.mcpvigil.<timestamp>.bak` backup first.
+- **Why does `MCP006` warn in GitHub Actions?** CI runners may not have local tools like `npx` or `uvx` installed; pass `--no-check-bins` in CI.
+
+## Known Limitations
+- Automated `mcpvigil fix` currently rewrites JSON configs only; TOML files (e.g., Codex `config.toml`) are audited and diffed read-only to preserve user TOML comments and formatting.
+- Static analysis cannot verify whether a remote HTTPS MCP server is currently online or whether a referenced environment variable is exported in your shell.
+
+## Roadmap
+- Optional TOML comment-preserving fixer.
+- `.mcpvigil.toml` per-repo rule suppression and custom secret allowlists.
+- Official GitHub Action wrapper for PR annotations.
 
 ## License
 
