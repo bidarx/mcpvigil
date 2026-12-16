@@ -176,6 +176,34 @@ class TestAuditorAndFixer(unittest.TestCase):
         self.assertEqual(after["mcpServers"]["srv"]["autoApprove"], ["read_file"])
         self.assertEqual(after["mcpServers"]["srv"]["url"], "https://api.example.com/mcp")
 
+    def test_fix_diff_masks_unmodified_secrets(self) -> None:
+        # A proposed diff must not reveal credentials that the fixer did not
+        # change, even when another safe fix causes a preview to be rendered.
+        untouched_token = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+        changed_token = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
+        cfg = self._write(
+            "mixed.json",
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "srv": {
+                            "url": "http://api.example.com/mcp",
+                            "env": {"OPENAI_API_KEY": changed_token},
+                            "args": ["--token", untouched_token],
+                        }
+                    }
+                }
+            ),
+        )
+        before = cfg.read_text(encoding="utf-8")
+        preview = plan_and_apply_fixes(cfg, apply=False)
+
+        self.assertTrue(preview.actions)
+        self.assertNotIn(untouched_token, preview.diff_preview)
+        self.assertNotIn(changed_token, preview.diff_preview)
+        self.assertIn("<REDACTED:", preview.diff_preview)
+        self.assertEqual(cfg.read_text(encoding="utf-8"), before)
+
     def test_backup_command_and_html_report(self) -> None:
         cfg = self._write(
             "ok.json",
