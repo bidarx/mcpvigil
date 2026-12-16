@@ -71,6 +71,10 @@ mcpvigil diff ~/.codex/config.toml ~/.cursor/mcp.json
 
 ---
 
+## CI exit codes
+
+`mcpvigil check` returns `0` when the selected severity threshold is not exceeded, `1` when findings meet that threshold, and `2` when no configuration is available or the report cannot be written. The default `--fail-on error` fails on errors only; use `--fail-on warning` to also fail on warnings, or `--fail-on none` for report-only checks. `mcpvigil diff` returns `1` when configuration drift is detected and `0` when there is no drift.
+
 ## Audit Rules
 
 | Rule | Severity | Description |
