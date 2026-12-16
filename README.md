@@ -109,6 +109,10 @@ mcpvigil diff ~/.codex/config.toml ~/.cursor/mcp.json
 - **Will `mcpvigil fix` overwrite my config without backup?** No. `mcpvigil fix` runs in **dry-run mode by default** and only writes when `--apply` is explicitly provided, always creating a `.mcpvigil.<timestamp>.bak` backup first.
 - **Why does `MCP006` warn in GitHub Actions?** CI runners may not have local tools like `npx` or `uvx` installed; pass `--no-check-bins` in CI.
 
+## Sharing audit results safely
+
+Before attaching HTML, SARIF, or terminal output to a public issue, review it for local usernames, filesystem paths, server names, and internal endpoint URLs. Secret masking is not a substitute for reviewing the entire report. Share a minimal configuration with dummy credentials when reporting a bug; never upload your original configuration or backup files.
+
 ## Known Limitations
 - Automated `mcpvigil fix` currently rewrites JSON configs only; TOML files (e.g., Codex `config.toml`) are audited and diffed read-only to preserve user TOML comments and formatting.
 - Static analysis cannot verify whether a remote HTTPS MCP server is currently online or whether a referenced environment variable is exported in your shell.
