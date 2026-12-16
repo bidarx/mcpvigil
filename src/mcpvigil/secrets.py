@@ -41,6 +41,7 @@ PLACEHOLDER_VALUES = {
     "xxx",
     "<api_key>",
     "<token>",
+    "akiaiosfodnn7example",
 }
 
 SENSITIVE_KEY_HINTS = (

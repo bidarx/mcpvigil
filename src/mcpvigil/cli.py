@@ -140,7 +140,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             rendered = format_report_text(report)
 
         if args.output:
-            Path(args.output).write_text(rendered, encoding="utf-8")
+            try:
+                Path(args.output).write_text(rendered, encoding="utf-8")
+            except OSError as exc:
+                print(f"Error writing report to {args.output}: {exc}", file=sys.stderr)
+                return 2
             print(f"Wrote {args.format} report to {args.output}")
         else:
             print(rendered)

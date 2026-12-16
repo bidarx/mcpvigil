@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -126,12 +127,12 @@ def audit_file(
 
     try:
         data, duplicates = load_config_document(path)
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         findings.append(
             Finding(
                 rule_id="MCP001",
                 severity=Severity.ERROR,
-                message=f"Could not read file: {exc}",
+                message=f"Could not read or decode file as UTF-8: {exc}",
                 file_path=path_str,
             )
         )
@@ -254,12 +255,19 @@ def audit_file(
             args = config.get("args")
             env = config.get("env")
 
-        url = config.get("url") or config.get("serverUrl")
+        if "url" in config:
+            url = config["url"]
+            has_http = url is not None
+        elif "serverUrl" in config:
+            url = config["serverUrl"]
+            has_http = url is not None
+        else:
+            url = None
+            has_http = False
         headers = config.get("headers") if "headers" in config else config.get("http_headers")
         headers_key = "http_headers" if ("http_headers" in config and "headers" not in config) else "headers"
 
         has_stdio = command is not None
-        has_http = url is not None
 
         if not has_stdio and not has_http:
             findings.append(
@@ -499,7 +507,7 @@ def audit_file(
 
 
 def audit_files(
-    paths: list[str | Path],
+    paths: Sequence[str | Path],
     *,
     check_bins: bool = True,
     check_paths: bool = True,

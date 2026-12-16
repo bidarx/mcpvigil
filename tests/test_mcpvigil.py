@@ -206,6 +206,68 @@ class TestAuditorAndFixer(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(out_html.is_file())
 
+    def test_edge_cases_binary_empty_toml_windows_paths_and_backup_collision(self) -> None:
+        # 1. Corrupt binary bytes should return MCP001, never crash with UnicodeDecodeError
+        corrupt = self.root / "corrupt.json"
+        corrupt.write_bytes(b"\xff\xfe\x00\x80\x81invalid")
+        _, f_corrupt = audit_file(corrupt)
+        self.assertEqual(f_corrupt[0].rule_id, "MCP001")
+
+        # 2. Empty file should return MCP001 cleanly
+        empty = self.root / "empty.json"
+        empty.write_text("", encoding="utf-8")
+        _, f_empty = audit_file(empty)
+        self.assertEqual(f_empty[0].rule_id, "MCP001")
+
+        # 3. Empty url string explicitly caught as invalid URL (not silently dropped)
+        empty_url = self._write("empty_url.json", json.dumps({"mcpServers": {"s": {"url": ""}}}))
+        _, f_url = audit_file(empty_url)
+        self.assertIn("invalid or empty 'url'", f_url[0].message)
+
+        # 4. TOML literal Windows path & [[array_of_tables]] (real Codex config.toml structure)
+        win_toml = (
+            'model = "gpt-5"\n'
+            "[[profiles]]\n"
+            'name = "default"\n\n'
+            "[mcp_servers.winTool]\n"
+            "command = 'C:\\Tools\\mcp\\server.exe'\n"
+            "args = ['--dir', 'C:\\Users\\dev\\project']\n"
+            "enabled = true\n"
+        )
+        parsed = loads_toml(win_toml)
+        self.assertEqual(parsed["mcp_servers"]["winTool"]["command"], r"C:\Tools\mcp\server.exe")
+        self.assertEqual(parsed["profiles"][0]["name"], "default")
+
+        # 5. Back-to-back backups in same second must not overwrite each other
+        sample = self._write("sample.json", json.dumps({"mcpServers": {"s": {"url": "ws://remote.example/mcp"}}}))
+        b1 = create_backup(sample)
+        b2 = create_backup(sample)
+        self.assertNotEqual(b1, b2)
+        self.assertTrue(b1.is_file() and b2.is_file())
+
+        # 6. Zed nested command.env secret fix + ws:// -> wss:// upgrade
+        zed = self._write(
+            "zed.json",
+            json.dumps(
+                {
+                    "context_servers": {
+                        "z": {
+                            "command": {"path": sys.executable, "env": {"API_KEY": "sk-proj-abcdefghijklmnopqrstuvwxyz123456"}},
+                            "url": "ws://remote.example.com/ws",
+                        }
+                    }
+                }
+            ),
+        )
+        res = plan_and_apply_fixes(zed, apply=True)
+        self.assertEqual(len(res.actions), 2)
+        updated = json.loads(zed.read_text(encoding="utf-8"))
+        self.assertEqual(updated["context_servers"]["z"]["command"]["env"]["API_KEY"], "${API_KEY}")
+        self.assertEqual(updated["context_servers"]["z"]["url"], "wss://remote.example.com/ws")
+
+        # 7. AWS documentation example key must not trigger false positive
+        self.assertIsNone(detect_secret("AKIAIOSFODNN7EXAMPLE", key_name="AWS_ACCESS_KEY_ID"))
+
 
 if __name__ == "__main__":
     unittest.main()
