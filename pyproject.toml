@@ -1,10 +1,10 @@
-[build-system]
+﻿[build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcpvigil"
-version = "0.2.0"
+version = "0.2.1"
 description = "Zero-dependency MCP configuration auditor (JSON & TOML), secret scanner, safe fixer, and cross-client diff CLI."
 readme = "README.md"
 license = {text = "MIT"}

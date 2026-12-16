@@ -1,6 +1,13 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to **mcpvigil** will be documented in this file.
+
+## [0.2.1] - 2026-12-16
+### Fixed
+- Fixed Python 3.10 TOML fallback literal string parsing for Windows paths and added [[array_of_tables]] support.
+- Handled UnicodeDecodeError cleanly on binary/corrupt files (MCP001).
+- Made mcpvigil fix --apply atomic (os.replace) with collision-free backup naming, Zed command.env support, and ws:// -> wss:// upgrades.
+- Configured uff, mypy --strict, and optional [dev] dependencies (zero runtime dependencies preserved).
 
 ## [0.2.0] - 2026-12-14
 ### Added
