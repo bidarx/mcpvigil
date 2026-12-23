@@ -211,7 +211,9 @@ def plan_and_apply_fixes(
         return result
 
     masked_before = json.dumps(_redact_for_diff(original_data), indent=2).splitlines(keepends=True)
-    after_lines = json.dumps(updated_data, indent=2).splitlines(keepends=True)
+    # The proposed configuration may still contain secrets unrelated to the
+    # planned fixes. Redact both sides before generating a user-visible diff.
+    after_lines = json.dumps(_redact_for_diff(updated_data), indent=2).splitlines(keepends=True)
     result.diff_preview = "".join(
         difflib.unified_diff(
             masked_before,
